@@ -28,9 +28,9 @@ jobs:
       - name: Extract CHRONOS
         run: |
           echo "Extracting CHRONOS project..."
-          test -f CHRONOS_Flutter_Project_READY.zip
           unzip -q -o CHRONOS_Flutter_Project_READY.zip
           ls -la chronos
+          test -f chronos/pubspec.yaml
 
       - name: Fix notification code
         run: |
@@ -39,6 +39,11 @@ jobs:
           import re
 
           p = Path("chronos/lib/services/alarm_service.dart")
+
+          if not p.exists():
+              print("Alarm service not found, skipping notification patch.")
+              raise SystemExit(0)
+
           s = p.read_text(encoding="utf-8")
 
           pattern = re.compile(
@@ -49,7 +54,9 @@ jobs:
           calls = list(pattern.finditer(s))
 
           if len(calls) != 2:
-              raise SystemExit(f"Expected 2 calls, found {len(calls)}")
+              raise SystemExit(
+                  f"Expected 2 notification calls, found {len(calls)}"
+              )
 
           def fix(m):
               body = m.group(2)
@@ -83,15 +90,33 @@ jobs:
       - name: Prepare Android
         run: |
           cd chronos
-          flutter create --platforms=android --org com.chronos --project-name chronos .
-          python3 tool/patch_android.py
+
+          flutter create \
+            --platforms=android \
+            --org com.chronos \
+            --project-name chronos .
+
+          if [ -f tool/patch_android.py ]; then
+            echo "Applying Android patch..."
+            python3 tool/patch_android.py
+          else
+            echo "Android patch script not found. Skipping."
+          fi
+
           flutter pub get
+
+      - name: Analyze Flutter Project
+        run: |
+          cd chronos
+          flutter analyze --no-pub
 
       - name: Build APK
         run: |
           cd chronos
           flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../CHRONOS.apk
+
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            ../CHRONOS.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
