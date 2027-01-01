@@ -1,0 +1,101 @@
+
+name: CHRONOS APK Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.32.8'
+
+      - name: Extract CHRONOS
+        run: |
+          echo "Extracting CHRONOS project..."
+          test -f CHRONOS_Flutter_Project_READY.zip
+          unzip -q -o CHRONOS_Flutter_Project_READY.zip
+          ls -la chronos
+
+      - name: Fix notification code
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("chronos/lib/services/alarm_service.dart")
+          s = p.read_text(encoding="utf-8")
+
+          pattern = re.compile(
+              r"(await\s+notifications\.zonedSchedule\()(.*?)(\n[ \t]*\);)",
+              re.S
+          )
+
+          calls = list(pattern.finditer(s))
+
+          if len(calls) != 2:
+              raise SystemExit(f"Expected 2 calls, found {len(calls)}")
+
+          def fix(m):
+              body = m.group(2)
+
+              if "uiLocalNotificationDateInterpretation:" not in body:
+                  line = re.search(
+                      r"(?m)^([ \t]*)androidScheduleMode\s*:[^\n]*$",
+                      body
+                  )
+
+                  if not line:
+                      raise SystemExit("androidScheduleMode not found")
+
+                  indent = line.group(1)
+                  body = (
+                      body[:line.end()]
+                      + "\n" + indent
+                      + "uiLocalNotificationDateInterpretation: "
+                      + "UILocalNotificationDateInterpretation.absoluteTime,"
+                      + body[line.end():]
+                  )
+
+              return m.group(1) + body + m.group(3)
+
+          s = pattern.sub(fix, s)
+          p.write_text(s, encoding="utf-8")
+
+          print("Notification code patched!")
+          PY
+
+      - name: Prepare Android
+        run: |
+          cd chronos
+          flutter create --platforms=android --org com.chronos --project-name chronos .
+          python3 tool/patch_android.py
+          flutter pub get
+
+      - name: Build APK
+        run: |
+          cd chronos
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../CHRONOS.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CHRONOS-APK
+          path: CHRONOS.apk
+          if-no-files-found: error
