@@ -22,7 +22,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -35,8 +34,6 @@ jobs:
         run: |
           set -e
 
-          echo "Searching for CHRONOS ZIP..."
-
           ZIP_FILE="CHRONOS_Flutter_Project_READY_FIXED2.zip"
 
           if [ ! -f "$ZIP_FILE" ] && [ -f "${ZIP_FILE}.zip" ]; then
@@ -44,34 +41,29 @@ jobs:
           fi
 
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: ZIP file not found!"
+            echo "CHRONOS ZIP not found!"
             ls -lah
             exit 1
           fi
 
-          echo "Extracting: $ZIP_FILE"
           unzip -q -o "$ZIP_FILE"
 
           if [ ! -f chronos/pubspec.yaml ]; then
-            echo "ERROR: chronos/pubspec.yaml not found!"
-            find . -maxdepth 3 -name pubspec.yaml
+            echo "Project folder not found!"
+            find . -maxdepth 4 -name pubspec.yaml
             exit 1
           fi
 
-          echo "CHRONOS project extracted successfully."
+          echo "CHRONOS extracted successfully."
 
-      - name: Verify Project Files
+      - name: Verify Project
         run: |
           cd chronos
-
-          echo "Checking project files..."
 
           test -f pubspec.yaml
           test -f lib/main.dart
 
           mkdir -p assets/sounds
-
-          echo "Project files verified."
 
       - name: Prepare Android
         run: |
@@ -84,7 +76,6 @@ jobs:
             --project-name chronos .
 
           if [ -f tool/patch_android.py ]; then
-            echo "Applying Android patch..."
             python3 tool/patch_android.py
           else
             echo "Android patch script not found. Skipping."
@@ -93,39 +84,27 @@ jobs:
       - name: Install Dependencies
         run: |
           cd chronos
-
           flutter clean
           flutter pub get
 
-      - name: Check Flutter Project
+      - name: Analyze Project
         run: |
           cd chronos
-
-          dart format --output=none --set-exit-if-changed lib || true
-
           flutter analyze --no-pub || true
 
-          echo "Continuing to APK build..."
-
-      - name: Build Release APK
+      - name: Build CHRONOS APK
         run: |
           set -e
           cd chronos
 
-          flutter build apk \
-            --release \
-            --target-platform android-arm64
+          flutter build apk --release
 
           cp build/app/outputs/flutter-apk/app-release.apk \
             ../CHRONOS.apk
 
-          echo "APK build completed!"
-
       - name: Verify APK
         run: |
           test -s CHRONOS.apk
-
-          echo "APK information:"
           ls -lh CHRONOS.apk
 
       - name: Upload CHRONOS APK
